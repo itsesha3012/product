@@ -186,30 +186,67 @@ import { upload } from "../middleware/upload.js";
 
 const router = express.Router();
 
+
+
 // ----------------- ADD PRODUCT -----------------
+// router.post("/", upload.array("images", 5), async (req, res) => {
+//   try {
+//     const { name, price, description } = req.body;
+//     const images = req.files.map(file => `/uploads/${file.filename}`);
+
+//     const product = new Product({ name, price, description, images });
+//     await product.save();
+
+//     res.json({ message: "Product added successfully", product });
+//   } catch (err) {
+//     res.status(500).json({ message: err.message });
+//   }
+// });
 router.post("/", upload.array("images", 5), async (req, res) => {
   try {
-    const { name, price, description } = req.body;
-    const images = req.files.map(file => `/uploads/${file.filename}`);
-
-    const product = new Product({ name, price, description, images });
-    await product.save();
-
-    res.json({ message: "Product added successfully", product });
+    const product = await Product.create({
+      name: req.body.name,
+      price: req.body.price,
+      description: req.body.description,
+      category: req.body.category,
+      subcategory: req.body.subcategory,
+      images: req.files.map(f => `/uploads/${f.filename}`)
+    });
+    res.status(201).json(product);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error(err); // <-- log the exact error
+    res.status(500).json({ message: "Server error", error: err.message });
   }
 });
+
+// router.post("/", upload.array("images", 5), async (req, res) => {
+//   try {
+//     const { name, price, description, category, subcategory } = req.body; // new
+//     const images = req.files.map(file => `/uploads/${file.filename}`);
+
+//     const product = new Product({ name, price, description, images, category, subcategory });
+//     await product.save();
+
+//     res.json({ message: "Product added successfully", product });
+//   } catch (err) {
+//     res.status(500).json({ message: err.message });
+//   }
+// });
+
 
 // ----------------- GET ALL PRODUCTS -----------------
 router.get("/", async (req, res) => {
   try {
-    const products = await Product.find();
+    const products = await Product.find()
+      .populate("category", "name")      // populate category name
+      .populate("subcategory", "name");  // populate subcategory name
+
     res.json(products);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
 });
+
 
 // ----------------- GET SINGLE PRODUCT -----------------
 router.get("/:id", async (req, res) => {
@@ -222,16 +259,17 @@ router.get("/:id", async (req, res) => {
   }
 });
 
-// ----------------- UPDATE PRODUCT -----------------
 router.put("/:id", upload.array("images", 5), async (req, res) => {
   try {
-    const { name, price, description } = req.body;
+    const { name, price, description, category, subcategory } = req.body;
     const product = await Product.findById(req.params.id);
     if (!product) return res.status(404).json({ message: "Product not found" });
 
     product.name = name || product.name;
     product.price = price || product.price;
     product.description = description || product.description;
+    product.category = category || product.category;
+    product.subcategory = subcategory || product.subcategory;
 
     if (req.files && req.files.length > 0) {
       product.images = req.files.map(file => `/uploads/${file.filename}`);
@@ -243,6 +281,61 @@ router.put("/:id", upload.array("images", 5), async (req, res) => {
     res.status(500).json({ message: err.message });
   }
 });
+
+// ----------------- UPDATE PRODUCT -----------------
+// router.put("/:id", upload.array("images", 5), async (req, res) => {
+//   try {
+//     const { name, price, description } = req.body;
+//     const product = await Product.findById(req.params.id);
+//     if (!product) return res.status(404).json({ message: "Product not found" });
+
+//     product.name = name || product.name;
+//     product.price = price || product.price;
+//     product.description = description || product.description;
+
+//     if (req.files && req.files.length > 0) {
+//       product.images = req.files.map(file => `/uploads/${file.filename}`);
+//     }
+
+//     await product.save();
+//     res.json({ message: "Product updated successfully", product });
+//   } catch (err) {
+//     res.status(500).json({ message: err.message });
+//   }
+// });
+// router.put("/:id/images/:index", upload.single("image"), async (req, res) => {
+//   const { id, index } = req.params;
+//   const product = await Product.findById(id);
+//   if (!product) return res.status(404).json({ message: "Product not found" });
+
+//   if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+//   const newImagePath = `/uploads/${req.file.filename}`;
+//    const idx = parseInt(index);
+//   if (!product.images[idx]) return res.status(404).json({ message: "Image index not found" });
+
+//   // if (!product.images[index]) return res.status(404).json({ message: "Image index not found" });
+//   // product.images[index] = newImagePath;
+
+//   await product.save();
+//   res.json({ message: "Image updated", images: product.images });
+// });
+router.put("/:id/images/:index", upload.single("image"), async (req, res) => {
+  const { id, index } = req.params;
+  const product = await Product.findById(id);
+  if (!product) return res.status(404).json({ message: "Product not found" });
+
+  if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+
+  // <-- Here, convert index to number
+  const idx = parseInt(index);
+  if (!product.images[idx]) return res.status(404).json({ message: "Image index not found" });
+
+  product.images[idx] = `/uploads/${req.file.filename}`;
+
+  await product.save();
+  res.json({ message: "Image updated", images: product.images });
+});
+
 
 // ----------------- ADD IMAGE -----------------
 router.post("/:id/add-image", upload.single("images"), async (req, res) => {
@@ -259,6 +352,19 @@ router.post("/:id/add-image", upload.single("images"), async (req, res) => {
     res.status(500).json({ message: err.message });
   }
 });
+// DELETE product
+router.delete("/:id", async (req, res) => {
+  console.log("DELETE request hit:", req.params.id);
+  try {
+    const product = await Product.findByIdAndDelete(req.params.id);
+    if (!product) return res.status(404).json({ message: "Product not found" });
+
+    res.json({ message: "Product deleted successfully" });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 
 // ----------------- DELETE IMAGE BY URL -----------------
 router.delete("/:id/images", async (req, res) => {
@@ -281,26 +387,27 @@ router.delete("/:id/images", async (req, res) => {
   }
 });
 // Get all products with pagination
-router.get("/", async (req, res) => {
-  try {
-    let { page, limit } = req.query;
-    page = parseInt(page) || 1;       // default to page 1
-    limit = parseInt(limit) || 10;    // default 10 products per page
-    const skip = (page - 1) * limit;
+// router.get("/", async (req, res) => {
+//   try {
+//     let { page, limit } = req.query;
+//     page = parseInt(page) || 1;       // default to page 1
+//     limit = parseInt(limit) || 5;    // default 10 products per page
+//     const skip = (page - 1) * limit;
 
-    const total = await Product.countDocuments();
-    const products = await Product.find().skip(skip).limit(limit);
+//     const total = await Product.countDocuments();
+//     const products = await Product.find().skip(skip).limit(limit);
 
-    res.json({
-      total,
-      page,
-      totalPages: Math.ceil(total / limit),
-      products
-    });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
+//     res.json({
+//       total,
+//       page,
+//       totalPages: Math.ceil(total / limit),
+//       products
+//     });
+//   } catch (err) {
+//     res.status(500).json({ message: err.message });
+//   }
+// });
+
 
 
 export default router;
